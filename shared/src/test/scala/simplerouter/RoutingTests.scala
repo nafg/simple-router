@@ -60,7 +60,7 @@ class RoutingTests extends AnyFunSuite with Matchers with Inside {
   }
 
   test("Running urls matches the normalized location") {
-    val root = Path.empty >> "root"
+    val root = Path.root >> "root"
     root.run(Location("" :: Nil)) should equal("root")
     r.run(Location("x" :: ".." :: "add" :: "10" :: "plus" :: "." :: "20" :: "please" :: Nil)) should equal(30)
     r.run(Location("" :: "add" :: "10" :: "plus" :: "20" :: "please" :: Nil)) should equal(30)
