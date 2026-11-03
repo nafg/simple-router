@@ -3,7 +3,7 @@ package simplerouter
 import org.scalatest.Inside
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
-import simplerouter.syntax.{**, Any_->:, PathSegmentSyntax}
+import simplerouter.syntax.{**, ->:, Any_->:, PathSegmentSyntax}
 
 class RoutingTests extends AnyFunSuite with Matchers with Inside {
   val p  = "add" :/: Param[Int] :/: "plus" :/: Param[Int] :/: "please"
@@ -64,6 +64,24 @@ class RoutingTests extends AnyFunSuite with Matchers with Inside {
     root.run(Location("" :: Nil)) should equal("root")
     r.run(Location("x" :: ".." :: "add" :: "10" :: "plus" :: "." :: "20" :: "please" :: Nil)) should equal(30)
     r.run(Location("" :: "add" :: "10" :: "plus" :: "20" :: "please" :: Nil)) should equal(30)
+  }
+
+  test("++ concatenates paths and their values") {
+    val userPosts = ("users" :/: Param[Long]) ++ ("posts" :&: Param[Int]("page"))
+    implicitly[userPosts.type <:< Path[Long ->: Option[Int] ->: Unit]]
+
+    val loc = userPosts.construct(42L, Some(2))
+    loc should equal(Location("users" :: "42" :: "posts" :: Nil, List("page" -> "2")))
+    userPosts.parse(loc) should equal(Some(42L ->: Some(2) ->: ()))
+    (userPosts >> { id => page => (id, page) }).run(loc) should equal((42L, Some(2)))
+    userPosts.parse(Location("users" :: "42" :: Nil)) should equal(None)
+  }
+
+  test("++ after ** adds query parameters") {
+    val files = ("files" :/: **) ++ (Param[Int]("page") :&: Path.root)
+    val loc   = files.construct(List("a", "b"), Some(3))
+    loc should equal(Location("files" :: "a" :: "b" :: Nil, List("page" -> "3")))
+    files.parse(loc) should equal(Some(List("a", "b") ->: Some(3) ->: ()))
   }
 
   test("Sites") {
