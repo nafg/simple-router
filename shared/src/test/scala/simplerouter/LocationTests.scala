@@ -45,6 +45,23 @@ class LocationTests extends AnyFunSuite with Matchers {
     Location(List("a", "..", "b")).toUrl should equal("/b")
   }
 
+  test("toUrl(base) appends toUrl to base") {
+    Location(List("a b"), List("k" -> "v")).toUrl("https://example.com/app") should equal(
+      "https://example.com/app/a%20b?k=v"
+    )
+    Location(Nil).toUrl("https://example.com") should equal("https://example.com/")
+  }
+
+  test("toUrl(base) drops one trailing / from base") {
+    Location(List("a")).toUrl("https://example.com/") should equal("https://example.com/a")
+    Location(List("a")).toUrl("https://example.com/app//") should equal("https://example.com/app//a")
+  }
+
+  test("toUrl(base) rejects a base with a query or fragment") {
+    an[IllegalArgumentException] should be thrownBy Location(List("a")).toUrl("https://example.com/?x=1")
+    an[IllegalArgumentException] should be thrownBy Location(List("a")).toUrl("https://example.com/#top")
+  }
+
   test("parsePathAndQuery returns the normalized Location, resolving encoded dot segments too") {
     Location.parsePathAndQuery("/a/../%2E%2e/b/./c") should equal(Location(List("b", "c")))
   }
