@@ -3,7 +3,7 @@ package simplerouter
 import org.scalatest.Inside
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
-import simplerouter.syntax.{**, Any_->:, PathSegmentSyntax}
+import simplerouter.syntax.{**, ->:, Any_->:, PathSegmentSyntax}
 
 class RoutingTests extends AnyFunSuite with Matchers with Inside {
   val p  = "add" :/: Param[Int] :/: "plus" :/: Param[Int] :/: "please"
@@ -64,6 +64,25 @@ class RoutingTests extends AnyFunSuite with Matchers with Inside {
     root.run(Location("" :: Nil)) should equal("root")
     r.run(Location("x" :: ".." :: "add" :: "10" :: "plus" :: "." :: "20" :: "please" :: Nil)) should equal(30)
     r.run(Location("" :: "add" :: "10" :: "plus" :: "20" :: "please" :: Nil)) should equal(30)
+  }
+
+  test("xmap converts a path's value both ways") {
+    case class Page(number: Option[Int], tags: List[String])
+    val page = (Param[Int]("page") :&: Param.repeatable[String]("tag"))
+      .xmap { case n ->: tags ->: () => Page(n, tags) }(p => p.number ->: p.tags ->: ())
+    val list = "list" :/: page
+
+    val loc = list.build(Page(Some(2), List("a", "b")))
+    loc should equal(Location("list" :: Nil, List("tag" -> "a", "tag" -> "b", "page" -> "2")))
+    list.parse(loc) should equal(Some(Page(Some(2), List("a", "b"))))
+    (list >>* (_.number)).run(loc) should equal(Some(2))
+  }
+
+  test("xmapPartial doesn't match a location whose value it maps to None") {
+    val even = ("n" :/: Param[Int]).xmapPartial { case n ->: () => Some(n).filter(_ % 2 == 0) }(_ ->: ())
+    even.parse(Location("n" :: "2" :: Nil)) should equal(Some(2))
+    even.parse(Location("n" :: "3" :: Nil)) should equal(None)
+    even.build(4) should equal(Location("n" :: "4" :: Nil))
   }
 
   test("Sites") {
