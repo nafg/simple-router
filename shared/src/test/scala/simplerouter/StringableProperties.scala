@@ -3,7 +3,7 @@ package simplerouter
 import java.time.{DayOfWeek, Instant}
 
 import org.scalacheck.Prop.*
-import org.scalacheck.{Arbitrary, Prop, Properties}
+import org.scalacheck.{Arbitrary, Gen, Prop, Properties}
 
 object StringableProperties extends Properties("Stringable") {
   implicit def arbInstant: Arbitrary[Instant] = Arbitrary(Arbitrary.arbitrary[Long].map(Instant.ofEpochMilli))
@@ -33,4 +33,29 @@ object StringableProperties extends Properties("Stringable") {
   }
   property("base64Url gives None, not an exception, for text that isn't base64url") =
     Stringable.base64Url.parse("a+b/") ?= None
+
+  // Strings made mostly of the characters that need escaping
+  private val genEscapable     = Gen.listOf(Gen.stringOf(Gen.oneOf('a', ',', ':', '~')))
+  private val separatedStrings = Stringable.separatedList[String]()
+
+  property("separatedList") = {
+    implicit val arbEscapable: Arbitrary[List[String]] = Arbitrary(genEscapable)
+    testStringable(separatedStrings)
+  }
+  property("separatedList of Int") = testStringable(Stringable.separatedList[Int]())
+  property("separatedList in separatedList") = {
+    implicit val inner: Stringable[List[String]]          = Stringable.separatedList[String](':')
+    implicit val arbNested: Arbitrary[List[List[String]]] = Arbitrary(Gen.listOf(genEscapable))
+    testStringable(Stringable.separatedList[List[String]]())
+  }
+  property("separatedList escapes") = separatedStrings.format(List("a,b", "c~", "")) ?= "a~,b,c~~,"
+  property("separatedList of nothing") =
+    (separatedStrings.format(Nil) ?= "") && (separatedStrings.parse("") ?= Some(Nil))
+  property("separatedList of one empty element") =
+    (separatedStrings.format(List("")) ?= "~") && (separatedStrings.parse("~") ?= Some(List("")))
+  property("separatedList doesn't parse an unknown escape") = separatedStrings.parse("a~b") ?= None
+  property("separatedList doesn't parse an element that doesn't parse") =
+    Stringable.separatedList[Int]().parse("1,x") ?= None
+  property("separatedList rejects ~ as a separator") =
+    Prop(scala.util.Try(Stringable.separatedList[String]('~')).isFailure)
 }
