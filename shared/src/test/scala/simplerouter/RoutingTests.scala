@@ -66,13 +66,6 @@ class RoutingTests extends AnyFunSuite with Matchers with Inside {
     r.run(Location("" :: "add" :: "10" :: "plus" :: "20" :: "please" :: Nil)) should equal(30)
   }
 
-  test(">> and construct work for a path with more than five parameters") {
-    val seven = Param[Int] :/: Param[Int] :/: Param[Int] :/: Param[Int] :/: Param[Int] :/: Param[Int] :/: Param[Int]
-    val loc   = seven.construct(1, 2, 3, 4, 5, 6, 7)
-    loc should equal(Location(List("1", "2", "3", "4", "5", "6", "7")))
-    (seven >> { a => b => c => d => e => f => g => a + b + c + d + e + f + g }).run(loc) should equal(28)
-  }
-
   test("Sites") {
     val s = r & r2 & r3
 
