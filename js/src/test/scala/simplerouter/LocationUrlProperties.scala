@@ -85,15 +85,11 @@ object LocationUrlProperties extends Properties("Location") {
   property("parsePathAndQueryStrict is parsePathAndQuery when the text before # is well formed, else None") =
     forAll(rawText) { text =>
       val ok = wellFormed(text.takeWhile(_ != '#'))
-      classify(ok, "well formed", "malformed") {
-        Location.parsePathAndQueryStrict(text) ?= Option.when(ok)(Location.parsePathAndQuery(text))
-      }
+      Location.parsePathAndQueryStrict(text) ?= Option.when(ok)(Location.parsePathAndQuery(text))
     }
 
   property("parseQueryStrict is parseQuery when the text is well formed, else None") = forAll(rawText) { text =>
     val ok = wellFormed(text)
-    classify(ok, "well formed", "malformed") {
-      Location.parseQueryStrict(text) ?= Option.when(ok)(Location.parseQuery(text))
-    }
+    Location.parseQueryStrict(text) ?= Option.when(ok)(Location.parseQuery(text))
   }
 }
