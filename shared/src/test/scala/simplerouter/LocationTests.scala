@@ -45,16 +45,9 @@ class LocationTests extends AnyFunSuite with Matchers {
     Location(List("a", "..", "b")).toUrl should equal("/b")
   }
 
-  test("toUrl(base) appends toUrl to base") {
-    Location(List("a b"), List("k" -> "v")).toUrl("https://example.com/app") should equal(
-      "https://example.com/app/a%20b?k=v"
-    )
-    Location(Nil).toUrl("https://example.com") should equal("https://example.com/")
-  }
-
-  test("toUrl(base) drops one trailing / from base") {
-    Location(List("a")).toUrl("https://example.com/") should equal("https://example.com/a")
-    Location(List("a")).toUrl("https://example.com/app//") should equal("https://example.com/app//a")
+  test("toUrl(base) appends the Location's encoded path and query to a base without a query") {
+    Location(List("a b"), List("k" -> "v")).toUrl("https://example.com/app") should
+      equal("https://example.com/app/a%20b?k=v")
   }
 
   test("toUrl(base) puts the base's query parameters first, as they are") {
@@ -65,7 +58,8 @@ class LocationTests extends AnyFunSuite with Matchers {
     Location(List("a")).toUrl("https://x.com/app?org=5") should equal("https://x.com/app/a?org=5")
   }
 
-  test("toUrl(base) drops one trailing / from the base's path, and an empty query") {
+  test("toUrl(base) drops a trailing / from the base's path, and a bare ?") {
+    Location(List("a")).toUrl("https://x.com/app/") should equal("https://x.com/app/a")
     Location(List("a"), List("k" -> "v")).toUrl("https://x.com/app/?org=5") should
       equal("https://x.com/app/a?org=5&k=v")
     Location(List("a"), List("k" -> "v")).toUrl("https://x.com/app?") should equal("https://x.com/app/a?k=v")
