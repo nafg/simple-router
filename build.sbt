@@ -12,7 +12,7 @@ scalacOptions ++=
     (opts: options.Common) => opts.deprecation ++ opts.feature,
     (opts: options.V2_13) =>
       opts.Xsource("3") ++ opts.unchecked ++ List("-P:kind-projector:underscore-placeholders"),
-    (opts: options.V3_8) => opts.XkindProjector("underscores")
+    (opts: options.V3_8_+) => opts.XkindProjector("underscores")
   )
 
 mergifyExtraConditions := Seq(
