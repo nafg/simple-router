@@ -2,7 +2,7 @@ package simplerouter
 
 import org.scalatest.funsuite.AnyFunSuite
 import org.scalatest.matchers.should.Matchers
-import simplerouter.syntax.{->:, Any_->:, PathSegmentSyntax}
+import simplerouter.syntax.{**, ->:, Any_->:, PathSegmentSyntax}
 
 class PathTests extends AnyFunSuite with Matchers {
   test("parse matches the normalized location") {
@@ -29,5 +29,22 @@ class PathTests extends AnyFunSuite with Matchers {
   test("A mapped path after a literal keeps an empty segment") {
     val mapped = "a" :/: (Param[String] :/: "b").xmap(identity)(identity)
     mapped.parse(Location("a" :: "" :: "b" :: Nil)) should equal(Some("" ->: ()))
+  }
+
+  test("++ concatenates paths and their values") {
+    val userPosts = ("users" :/: Param[Long]) ++ ("posts" :&: Param[Int]("page"))
+    (userPosts >> { id => page => (id, page) }).run(userPosts.construct(42L, Some(2))) should equal((42L, Some(2)))
+  }
+
+  test("++ accepts a tail whose value isn't a tuple") {
+    case class Page(number: Option[Int], tags: List[String])
+    val page                                  = (Param[Int]("page") :&: Param.repeatable[String]("tag"))
+      .xmap { case n ->: tags ->: () => Page(n, tags) }(p => p.number ->: p.tags ->: ())
+    val posts: Path[Long ->: String ->: Page] = ("users" :/: Param[Long] :/: "posts" :/: Param[String]) ++ page
+  }
+
+  test("++ after ** adds query parameters") {
+    val files = ("files" :/: **) ++ (Param[Int]("page") :&: Path.root)
+    files.parse(files.construct(List("a", "b"), Some(3))) should equal(Some(List("a", "b") ->: Some(3) ->: ()))
   }
 }
