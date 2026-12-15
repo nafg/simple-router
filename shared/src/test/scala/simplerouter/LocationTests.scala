@@ -45,6 +45,29 @@ class LocationTests extends AnyFunSuite with Matchers {
     Location(List("a", "..", "b")).toUrl should equal("/b")
   }
 
+  test("parsePathAndQuery returns the normalized Location, resolving encoded dot segments too") {
+    Location.parsePathAndQuery("/a/../%2E%2e/b/./c") should equal(Location(List("b", "c")))
+  }
+
+  test("parseQuery separates parameters on & and not on ;") {
+    Location.parseQuery("a=1;b=2&c=3") should equal(List("a" -> "1;b=2", "c" -> "3"))
+  }
+
+  test("parseQuery replaces unpaired surrogates with U+FFFD whether or not a value needs decoding, keeping pairs") {
+    Location.parseQuery("a=\ud800&b=\udc00+&c=\ud83d\ude00%41") should
+      equal(List("a" -> "\ufffd", "b" -> "\ufffd ", "c" -> "\ud83d\ude00A"))
+  }
+
+  test("the strict parsers accept an escaped U+FFFD, which is valid UTF-8") {
+    Location.parsePathAndQueryStrict("/%EF%BF%BD") should equal(Some(Location(List("\ufffd"))))
+    Location.parseQueryStrict("a=%EF%BF%BD") should equal(Some(List("a" -> "\ufffd")))
+  }
+
+  test("the strict parsers reject unpaired surrogates") {
+    Location.parsePathAndQueryStrict("/\ud800") should equal(None)
+    Location.parseQueryStrict("a=\udc00") should equal(None)
+  }
+
   test("Path(\"\") does not compile") {
     assertCompiles("""Path("a")""")
     assertDoesNotCompile("""Path("")""")
