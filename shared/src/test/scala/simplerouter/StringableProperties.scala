@@ -24,4 +24,13 @@ object StringableProperties extends Properties("Stringable") {
   }
   property("oneOf throws IllegalArgumentException when two values have the same name") =
     Prop.throws(classOf[IllegalArgumentException])(Stringable.oneOf(List(1, 11))(_.toString.take(1)))
+
+  // As a List, because arrays aren't compared by content
+  property("base64Url parses what it formats") = testStringable(Stringable.base64Url.xmap(_.toList)(_.toArray))
+  property("base64Url formats with only unreserved URL characters") = forAll { (bytes: Array[Byte]) =>
+    val s = Stringable.base64Url.format(bytes)
+    s.forall(c => c.isLetterOrDigit && c < 128 || c == '-' || c == '_') :| s
+  }
+  property("base64Url gives None, not an exception, for text that isn't base64url") =
+    Stringable.base64Url.parse("a+b/") ?= None
 }
