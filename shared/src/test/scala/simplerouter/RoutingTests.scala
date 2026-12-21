@@ -66,6 +66,11 @@ class RoutingTests extends AnyFunSuite with Matchers with Inside {
     r.run(Location("" :: "add" :: "10" :: "plus" :: "20" :: "please" :: Nil)) should equal(30)
   }
 
+  test("RouteSeq builds run once") {
+    val s = r & r2 & r3
+    s.run should be theSameInstanceAs s.run
+  }
+
   test("Sites") {
     val s = r & r2 & r3
 
