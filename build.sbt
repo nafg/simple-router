@@ -14,6 +14,12 @@ scalacOptions ++=
       opts.Xsource("3") ++ opts.unchecked ++ List("-P:kind-projector:underscore-placeholders"),
     (opts: options.V3_8_+) => opts.XkindProjector("underscores")
   )
+libraryDependencies ++=
+  PartialFunction.condOpt(CrossVersion.partialVersion(scalaVersion.value)) {
+    case Some((2, _)) => compilerPlugin(
+        ("org.typelevel" % "kind-projector" % "0.13.4").cross(CrossVersion.full).platform(Platform.jvm)
+      )
+  }
 
 mergifyExtraConditions := Seq(
   (Attr.Author :== "scala-steward") ||
@@ -29,12 +35,7 @@ lazy val core =
         Seq(
           "org.scalatest"     %% "scalatest"       % "3.2.20"   % Test,
           "org.scalatestplus" %% "scalacheck-1-19" % "3.2.20.0" % Test
-        ) ++
-          PartialFunction.condOpt(CrossVersion.partialVersion(scalaVersion.value)) {
-            case Some((2, _)) => compilerPlugin(
-                ("org.typelevel" % "kind-projector" % "0.13.4").cross(CrossVersion.full).platform(Platform.jvm)
-              )
-          }
+        )
     )
     .jsSettings(
       libraryDependencies ++= Seq(
