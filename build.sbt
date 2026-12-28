@@ -43,3 +43,11 @@ lazy val core =
         "org.scala-js"      %% "scalajs-dom"     % "2.8.1"  % Test
       )
     )
+
+lazy val zioHttp =
+  project.in(file("zio-http"))
+    .dependsOn(core.jvm)
+    .settings(
+      name                             := "zio-http",
+      libraryDependencies += "dev.zio" %% "zio-http" % "3.12.1"
+    )
