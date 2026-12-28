@@ -1,8 +1,8 @@
 package simplerouter
 
-import zio.ZIO
 import zio.http.*
 import zio.http.codec.PathCodec
+import zio.{Chunk, ZIO}
 
 object ZioHttpInterop {
 
@@ -88,16 +88,22 @@ object ZioHttpInterop {
       query = url.queryParams.map.toList.flatMap { case (k, vs) => vs.map(v => k -> v) }
     )
 
-  def locationToUrl(location: Location): URL =
+  /** The relative URL of `location`, with its path normalized as by `Location.normalized`.
+    *
+    * @throws java.lang.IllegalArgumentException
+    *   if the normalized path has an empty segment before its last one, as in `/a//b`, which a `zio.http.Path` cannot
+    *   hold
+    */
+  def locationToUrl(location: Location): URL = {
+    val path = location.normalized.path
+    require(!path.dropRight(1).contains(""), s"ZIO HTTP cannot represent the empty path segment in $location")
     URL(
-      path = location.path.foldLeft(zio.http.Path.root)(_ / _),
+      path = path.foldLeft(zio.http.Path.root)(_ / _),
       kind = URL.Location.Relative,
-      queryParams =
-        location.query match {
-          case head :: tail => QueryParams(head, tail*)
-          case Nil          => QueryParams.empty
-        }
+      // Given plain strings as values, QueryParams discards a key's earlier values when one is blank
+      queryParams = QueryParams(location.query.map { case (k, v) => k -> Chunk(v) }*)
     )
+  }
 
   case class SimpleHandler[R, E, I, O](
       handlers: Map[Method, I => ZIO[R, E, O]] = Map.empty[Method, I => ZIO[R, E, O]]

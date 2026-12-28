@@ -48,6 +48,10 @@ lazy val zioHttp =
   project.in(file("zio-http"))
     .dependsOn(core.jvm)
     .settings(
-      name                             := "zio-http",
-      libraryDependencies += "dev.zio" %% "zio-http" % "3.12.1"
+      name := "zio-http",
+      libraryDependencies ++= Seq(
+        "dev.zio" %% "zio-http"     % "3.12.1",
+        "dev.zio" %% "zio-test"     % "2.1.28" % Test,
+        "dev.zio" %% "zio-test-sbt" % "2.1.28" % Test
+      )
     )
