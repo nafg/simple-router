@@ -14,6 +14,12 @@ scalacOptions ++=
       opts.Xsource("3") ++ opts.unchecked ++ List("-P:kind-projector:underscore-placeholders"),
     (opts: options.V3_8_+) => opts.XkindProjector("underscores")
   )
+libraryDependencies ++=
+  PartialFunction.condOpt(CrossVersion.partialVersion(scalaVersion.value)) {
+    case Some((2, _)) => compilerPlugin(
+        ("org.typelevel" % "kind-projector" % "0.13.4").cross(CrossVersion.full).platform(Platform.jvm)
+      )
+  }
 
 mergifyExtraConditions := Seq(
   (Attr.Author :== "scala-steward") ||
@@ -29,16 +35,23 @@ lazy val core =
         Seq(
           "org.scalatest"     %% "scalatest"       % "3.2.20"   % Test,
           "org.scalatestplus" %% "scalacheck-1-19" % "3.2.20.0" % Test
-        ) ++
-          PartialFunction.condOpt(CrossVersion.partialVersion(scalaVersion.value)) {
-            case Some((2, _)) => compilerPlugin(
-                ("org.typelevel" % "kind-projector" % "0.13.4").cross(CrossVersion.full).platform(Platform.jvm)
-              )
-          }
+        )
     )
     .jsSettings(
       libraryDependencies ++= Seq(
         "io.github.cquiroz" %% "scala-java-time" % "2.11.0" % Test,
         "org.scala-js"      %% "scalajs-dom"     % "2.8.1"  % Test
+      )
+    )
+
+lazy val zioHttp =
+  project.in(file("zio-http"))
+    .dependsOn(core.jvm)
+    .settings(
+      name := "zio-http",
+      libraryDependencies ++= Seq(
+        "dev.zio" %% "zio-http"     % "3.12.1",
+        "dev.zio" %% "zio-test"     % "2.1.28" % Test,
+        "dev.zio" %% "zio-test-sbt" % "2.1.28" % Test
       )
     )
