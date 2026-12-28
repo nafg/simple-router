@@ -1,92 +1,10 @@
 package simplerouter
 
 import zio.http.*
-import zio.http.codec.PathCodec
+import zio.http.codec.{PathCodec, SegmentCodec}
 import zio.{Chunk, ZIO}
 
 object ZioHttpInterop {
-
-  /** A simplerouter `Path[A]` lowered for zio-http: the path-segment portion becomes a zio-http `PathCodec` so zio-http
-    * matches segments natively, and the query-parameter portion is a residual function over the parsed `Location`.
-    * Recombining the two yields the original `A`.
-    *
-    * @tparam A
-    *   the value the original `Path` extracts as a whole
-    */
-  private trait ToZioRoute[A] {
-
-    /** The value extracted by the path-segment portion alone */
-    type PathValue
-
-    def pathCodec: PathCodec[PathValue]
-    def runQuery: (PathValue, Location) => Option[A]
-
-    /** Build a `zio.http.Route`. Yields 400 if query parameters don't parse, 405 if no handler for the http method. */
-    def apply[R, E](h: A => Option[SimpleHandler[R, E, Request, Response]]): zio.http.Route[R, E] =
-      Method.ANY / pathCodec -> handler { (p: PathValue, req: Request) =>
-        runQuery(p, urlToLocation(req.url)).flatMap(h) match {
-          case None     => ZIO.succeed(Response.status(Status.BadRequest))
-          case Some(sh) => sh.run(req.method, req).someOrElse(Response.status(Status.MethodNotAllowed))
-        }
-      }
-  }
-
-  private object ToZioRoute {
-    private def apply[A, B](codec: PathCodec[B])(query: (B, Location) => Option[A]): ToZioRoute[A] =
-      new ToZioRoute[A] {
-        override type PathValue = B
-        override def pathCodec = codec
-        override def runQuery  = query
-      }
-
-    /** Wrap a `PathCodec` whose encode direction is never used. Decode failure is reported as a generic "invalid". */
-    private def decodeOnly[A, B](codec: PathCodec[A])(decode: A => Option[B]): PathCodec[B] =
-      codec.transformOrFail(decode(_).toRight("invalid"))(_ => Left("encode not supported"))
-
-    /** Walk a simplerouter `Path[A]` and produce a `ToZioRoute[A]`: each path-segment node contributes to the
-      * `PathCodec`; each query-parameter node contributes to the residual query function.
-      */
-    def of[A](path: simplerouter.Path[A]): ToZioRoute[A] =
-      path match {
-        case simplerouter.Path.Segment.Empty =>
-          ToZioRoute(PathCodec.empty)((_, _) => Some(()))
-
-        case path: simplerouter.Path.Segment.Literal[a] =>
-          val next = of(path.next)
-          ToZioRoute(PathCodec.literal(path.component) / next.pathCodec)(next.runQuery)
-
-        case path: simplerouter.Path.Segment.Parameter[a, b] =>
-          val next      = of(path.next)
-          val pathCodec = decodeOnly(PathCodec.string("_"))(path.param.stringable.parse) / next.pathCodec
-          ToZioRoute(pathCodec) { case ((a, subP), loc) => next.runQuery(subP, loc).map(a -> _) }
-
-        case path: simplerouter.Path.QueryParameter.Optional[a, b] =>
-          val next = of(path.next)
-          ToZioRoute(next.pathCodec) { (p, loc) =>
-            loc.takeParam(path.param.key) match {
-              case None            => next.runQuery(p, loc).map(None -> _)
-              case Some((s, loc2)) =>
-                path.param.stringable.parse(s).flatMap(a => next.runQuery(p, loc2).map(Some(a) -> _))
-            }
-          }
-
-        case path: simplerouter.Path.QueryParameter.Repeated[a, b] =>
-          val next = of(path.next)
-          ToZioRoute(next.pathCodec) { (p, loc) =>
-            val (values, loc2) = loc.takeParams(path.params.key)
-            next.runQuery(p, loc2).map(values.flatMap(path.params.stringable.parse) -> _)
-          }
-
-        case simplerouter.Path.Segment.All =>
-          ToZioRoute(decodeOnly(PathCodec.trailing)(p => Some(p.segments.toList)))((p, _) => Some(p -> ()))
-      }
-  }
-
-  private def urlToLocation(url: URL) =
-    Location(
-      path = url.path.segments.toList,
-      query = url.queryParams.map.toList.flatMap { case (k, vs) => vs.map(v => k -> v) }
-    )
 
   /** The relative URL of `location`, with its path normalized as by `Location.normalized`.
     *
@@ -118,12 +36,79 @@ object ZioHttpInterop {
       }
   }
 
-  def toZioRoutes[R, E](routes: simplerouter.Routes[SimpleHandler[R, E, Request, Response]]): zio.http.Routes[R, E] =
-    routes match {
-      case route @ simplerouter.Route(_, _) => zio.http.Routes(ToZioRoute.of(route.path)(route.handler))
-      case RouteSeq(routes)                 =>
-        routes.foldLeft[zio.http.Routes[R, E]](zio.http.Routes.empty)(_ ++ toZioRoutes(_))
-      case other                            =>
-        throw new IllegalArgumentException(s"unknown simplerouter.Routes subtype: ${other.getClass.getName}")
+  /** ZIO HTTP routes that answer as `routes` does: of the routes that match a request and have a handler for its
+    * method, the first one answers. If there is none, the response is
+    *   - 405 if a route matches but has no handler for the method,
+    *   - 400 if only the query parameters keep a route from matching,
+    *   - 404 otherwise.
+    *
+    * Requests with empty path segments are the exception, because ZIO HTTP does not keep those as segments. `/a//b` is
+    * read as `/a/b`. `/a/` can reach a path that needs a parameter after `a` only if ZIO HTTP finds another of the
+    * converted paths for it, such as `**`.
+    *
+    * There is one ZIO HTTP route for each distinct path, where paths that differ only in the types or query parameters
+    * they declare are the same. It takes every standard method, whether or not there is a handler for it, and no
+    * `Method.CUSTOM`.
+    *
+    * The result can be combined with other ZIO HTTP routes. Between them, ZIO HTTP's own rules decide which one gets a
+    * request, and a route that gets it does not pass it on. So routes that share a path should be converted together,
+    * and an ordinary ZIO HTTP route should not share a path with a converted one. Because the converted routes take
+    * `HEAD`, a server with `generateHeadRoutes` on does not answer `HEAD` for the `GET` routes they are combined with.
+    */
+  def toZioRoutes[R, E](routes: simplerouter.Routes[SimpleHandler[R, E, Request, Response]]): zio.http.Routes[R, E] = {
+    def inOrder[A](routes: simplerouter.Routes[A]): List[simplerouter.Route[?, A]] =
+      routes match {
+        case route @ simplerouter.Route(_, _) => List(route)
+        case RouteSeq(routes)                 => routes.toList.flatMap(inOrder(_))
+        case other                            =>
+          throw new IllegalArgumentException(s"unknown simplerouter.Routes subtype: ${other.getClass.getName}")
+      }
+
+    val candidates = inOrder(routes)
+
+    def respond(request: Request): ZIO[R, E, Response] = {
+      val segments = request.path.segments.toList
+      val location =
+        Location(
+          path = if (segments.nonEmpty && request.path.hasTrailingSlash) segments :+ "" else segments,
+          query = request.url.queryParams.map.toList.flatMap { case (k, vs) => vs.map(v => k -> v) }
+        )
+      val matching = candidates.to(LazyList).flatMap(_.run.lift(location))
+
+      def onlyQueryMismatches =
+        candidates.exists { route =>
+          route.path.parse(location).isEmpty && route.path.parse(location.copy(query = Nil)).isDefined
+        }
+
+      matching.flatMap(_.handlers.get(request.method)).headOption match {
+        case Some(handle)                => handle(request)
+        case None if matching.nonEmpty   => ZIO.succeed(Response.status(Status.MethodNotAllowed))
+        case None if onlyQueryMismatches => ZIO.succeed(Response.status(Status.BadRequest))
+        case None                        => ZIO.succeed(Response.status(Status.NotFound))
+      }
     }
+
+    // Says only which requests `path` could match. The text of a parameter is left for simple-router to parse.
+    def pathCodec(path: simplerouter.Path[?], prefix: PathCodec[Unit] = PathCodec.empty): PathCodec[Unit] =
+      path match {
+        case simplerouter.Path.Segment.Empty                    => prefix
+        case simplerouter.Path.Segment.All                      =>
+          prefix / PathCodec.trailing.transform(_ => ())(_ => zio.http.Path.empty)
+        case simplerouter.Path.Segment.Literal(component, next) =>
+          // PathCodec.literal would split the component at slashes
+          pathCodec(next, prefix / PathCodec.segment(SegmentCodec.literal(component)))
+        case simplerouter.Path.Segment.Parameter(_, next)       =>
+          pathCodec(next, prefix / PathCodec.string("_").transform(_ => ())(_ => ""))
+        case simplerouter.Path.QueryParameter.Optional(_, next) => pathCodec(next, prefix)
+        case simplerouter.Path.QueryParameter.Repeated(_, next) => pathCodec(next, prefix)
+      }
+
+    // ZIO HTTP may pick another route than simple-router would, so each one considers all the candidates
+    zio.http.Routes.fromIterable(
+      candidates
+        .map(route => pathCodec(route.path))
+        .distinctBy(_.segments)
+        .map(codec => Method.ANY / codec -> handler((request: Request) => respond(request)))
+    )
+  }
 }
